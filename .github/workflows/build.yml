@@ -1,0 +1,37 @@
+name: Build macOS app
+
+# Só compila quando você pedir: aba Actions → "Build macOS app" → "Run workflow",
+# ou ao criar uma tag de versão (ex.: v1.0). Envios comuns de código não disparam nada.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build universal app (Apple Silicon + Intel)
+        run: ./build.sh universal
+
+      - name: Package
+        run: |
+          cd build
+          ditto -c -k --sequesterRsrc --keepParent "C64 Paint.app" "C64-Paint-macOS.zip"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: C64-Paint-macOS
+          path: build/C64-Paint-macOS.zip
+
+      - name: Publish release (tags v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/C64-Paint-macOS.zip

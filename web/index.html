@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>C64 Paint</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header id="topbar">
+    <div class="group">
+      <button data-cmd="new" title="Nova tela (⌘N)">Nova</button>
+      <button data-cmd="open" title="Abrir Koala, Art Studio, PNG ou JPG (⌘O)">Abrir…</button>
+      <button data-cmd="save" title="Salvar como Koala (multicolor) ou Art Studio (hi-res) (⌘S)">Salvar</button>
+      <button data-cmd="export" title="Exportar PNG (⌘E)">Exportar PNG</button>
+    </div>
+    <div class="group">
+      <button data-cmd="undo" title="Desfazer (⌘Z)">↶</button>
+      <button data-cmd="redo" title="Refazer (⇧⌘Z)">↷</button>
+    </div>
+    <div class="group">
+      <button data-cmd="zoomout" title="Diminuir zoom (−)">−</button>
+      <span id="zoomLabel">3×</span>
+      <button data-cmd="zoomin" title="Aumentar zoom (+)">+</button>
+      <label class="chk" title="Grade de pixels (G)"><input type="checkbox" id="optGrid"> Pixels</label>
+      <label class="chk" title="Grade de blocos 8×8 (⇧G)"><input type="checkbox" id="optCellGrid" checked> Blocos</label>
+      <label class="chk" title="Destaca blocos que já usam o máximo de cores"><input type="checkbox" id="optHighlight"> Blocos cheios</label>
+    </div>
+    <div class="group right">
+      <span id="modeBadge" class="badge">MULTICOLOR</span>
+      <button data-cmd="convertmode" title="Converter a tela atual para o outro modo">Converter modo…</button>
+      <select id="paletteSel" title="Paleta de exibição/exportação"></select>
+    </div>
+  </header>
+
+  <nav id="tools">
+    <button data-tool="pencil" title="Lápis (B) — botão direito usa a cor secundária">✎</button>
+    <button data-tool="eraser" title="Borracha (E) — pinta com o fundo (MC) ou a secundária (hi-res)">⌫</button>
+    <button data-tool="line" title="Linha (L) — ⇧ trava 45°">╱</button>
+    <button data-tool="rect" title="Retângulo (R) — ⇧ quadrado">▭</button>
+    <button data-tool="frect" title="Retângulo cheio (⇧R)">▬</button>
+    <button data-tool="ellipse" title="Elipse (C) — ⇧ círculo">◯</button>
+    <button data-tool="fellipse" title="Elipse cheia (⇧C)">⬤</button>
+    <button data-tool="fill" title="Balde de tinta (F)">◧</button>
+    <button data-tool="picker" title="Conta-gotas (K) — ou ⌥+clique com qualquer ferramenta">⌖</button>
+    <button data-tool="cellswap" title="Trocar cor no bloco (W) — troca a cor clicada pela primária só dentro do bloco">⇄</button>
+    <button data-tool="select" title="Seleção (S) — ⌘C copia, ⌘X recorta, ⌘V cola como pincel">⬚</button>
+    <div class="sep"></div>
+    <div class="sizes" title="Tamanho do pincel (1–4)">
+      <button data-size="1">1</button><button data-size="2">2</button>
+      <button data-size="3">3</button><button data-size="4">4</button>
+    </div>
+  </nav>
+
+  <main id="stage">
+    <div id="border"><canvas id="view"></canvas></div>
+  </main>
+
+  <aside id="side">
+    <section>
+      <h3>Cores</h3>
+      <div id="currentColors">
+        <div class="cur"><div id="swPrimary" class="sw big"></div><span>Primária<br><small>botão esq.</small></span></div>
+        <div class="cur"><div id="swSecondary" class="sw big"></div><span>Secundária<br><small>botão dir.</small></span></div>
+        <button id="swapColors" title="Inverter (X)">⇅</button>
+      </div>
+      <div id="palette" class="palette"></div>
+      <div id="colorName" class="muted"></div>
+    </section>
+    <section id="bgSection">
+      <h3>Fundo <small>$D021</small></h3>
+      <div id="bgRow" class="palette mini"></div>
+    </section>
+    <section>
+      <h3>Borda <small>$D020</small></h3>
+      <div id="borderRow" class="palette mini"></div>
+    </section>
+    <section>
+      <h3>Bloco sob o cursor</h3>
+      <div id="cellInfo" class="muted">—</div>
+      <div id="cellSwatches"></div>
+    </section>
+    <section>
+      <h3>Conflito de cor</h3>
+      <label class="radio"><input type="radio" name="clash" value="least" checked> Substituir a cor menos usada no bloco (preserva o desenho)</label>
+      <label class="radio"><input type="radio" name="clash" value="under"> Substituir a cor sob o pincel</label>
+      <p class="hint">Quando o bloco já usa o máximo de cores (3 + fundo no multicolor, 2 no hi-res), uma delas é trocada pela nova em todo o bloco.</p>
+    </section>
+    <section id="stampSection" hidden>
+      <h3>Pincel copiado</h3>
+      <label class="chk"><input type="checkbox" id="optTransparent" checked> Cor secundária transparente</label>
+      <p class="hint">X / Y espelham o pincel · Esc cancela</p>
+    </section>
+  </aside>
+
+  <footer id="status">
+    <span id="stPos">—</span>
+    <span id="stInfo"></span>
+    <span id="stMsg"></span>
+  </footer>
+</div>
+
+<input type="file" id="fileInput" accept=".koa,.kla,.koala,.art,.aas,.hpi,.ocp,.png,.jpg,.jpeg,.gif,.bmp,.webp,image/png,image/jpeg" hidden>
+
+<!-- Nova tela -->
+<dialog id="dlgNew">
+  <form method="dialog">
+    <h2>Nova tela</h2>
+    <label class="radio"><input type="radio" name="newMode" value="mc" checked> Multicolor — 160×200, 4 cores por bloco 4×8 (fundo + 3)</label>
+    <label class="radio"><input type="radio" name="newMode" value="hires"> Hi-res — 320×200, 2 cores por bloco 8×8</label>
+    <h4>Cor inicial</h4>
+    <div id="newColorRow" class="palette mini"></div>
+    <menu>
+      <button value="cancel">Cancelar</button>
+      <button value="ok" class="primary">Criar</button>
+    </menu>
+  </form>
+</dialog>
+
+<!-- Exportar PNG -->
+<dialog id="dlgExport">
+  <form method="dialog">
+    <h2>Exportar PNG</h2>
+    <label>Escala
+      <select id="expScale"><option value="1">1× (320×200)</option><option value="2" selected>2×</option><option value="3">3×</option><option value="4">4×</option></select>
+    </label>
+    <label class="chk"><input type="checkbox" id="expBorder"> Incluir borda (384×272 por escala)</label>
+    <p class="hint">PNG em escala 1× sem borda, ou com borda, é reimportado sem perdas por este programa.</p>
+    <menu>
+      <button value="cancel">Cancelar</button>
+      <button value="ok" class="primary">Exportar</button>
+    </menu>
+  </form>
+</dialog>
+
+<!-- Conversor -->
+<dialog id="dlgConvert">
+  <form method="dialog">
+    <h2>Converter imagem para C64</h2>
+    <div class="convWrap">
+      <div class="convPreview">
+        <div class="pv"><canvas id="cvOrig" width="320" height="200"></canvas><span>Original (enquadrado)</span></div>
+        <div class="pv main"><canvas id="cvResult" width="320" height="200"></canvas><span id="cvInfo">Resultado</span></div>
+      </div>
+      <div class="convOpts">
+        <label>Modo
+          <select id="cvMode"><option value="mc">Multicolor (160×200)</option><option value="hires">Hi-res (320×200)</option></select>
+        </label>
+        <label>Enquadramento
+          <select id="cvFit"><option value="fit">Ajustar (com margens)</option><option value="fill" selected>Preencher (corta)</option><option value="stretch">Esticar</option></select>
+        </label>
+        <label>Pontilhamento
+          <select id="cvDither">
+            <option value="none">Nenhum</option>
+            <option value="bayer4" selected>Ordenado Bayer 4×4</option>
+            <option value="bayer8">Ordenado Bayer 8×8</option>
+            <option value="fs">Floyd–Steinberg</option>
+            <option value="atkinson">Atkinson</option>
+          </select>
+        </label>
+        <label>Intensidade do pontilhado <output id="oStrength">60</output>
+          <input type="range" id="cvStrength" min="0" max="100" value="60"></label>
+        <label>Brilho <output id="oBright">0</output>
+          <input type="range" id="cvBright" min="-100" max="100" value="0"></label>
+        <label>Contraste <output id="oContrast">0</output>
+          <input type="range" id="cvContrast" min="-100" max="100" value="0"></label>
+        <label>Saturação <output id="oSat">100</output>
+          <input type="range" id="cvSat" min="0" max="250" value="100"></label>
+        <label>Paleta de referência
+          <select id="cvPalette"></select>
+        </label>
+        <div id="cvBgWrap">
+          <h4>Cor de fundo</h4>
+          <label class="chk"><input type="checkbox" id="cvBgAuto" checked> Automática</label>
+          <div id="cvBgRow" class="palette mini"></div>
+        </div>
+        <h4>Cores permitidas <small>(clique para excluir)</small></h4>
+        <div id="cvEnabled" class="palette mini"></div>
+      </div>
+    </div>
+    <menu>
+      <span id="cvBusy" class="muted"></span>
+      <button value="cancel">Cancelar</button>
+      <button value="ok" class="primary">Importar</button>
+    </menu>
+  </form>
+</dialog>
+
+<div id="dropHint">Solte o arquivo para abrir</div>
+
+<script src="c64core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
