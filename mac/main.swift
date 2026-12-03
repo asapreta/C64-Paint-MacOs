@@ -12,6 +12,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     var pageReady = false
     var pendingOpen: [URL] = []
 
+    // Criado no código de nível superior (main.swift), fora do MainActor.
+    nonisolated override init() { super.init() }
+
     // MARK: Inicialização
     func applicationDidFinishLaunching(_ notification: Notification) {
         let config = WKWebViewConfiguration()
