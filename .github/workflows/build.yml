@@ -1,7 +1,10 @@
 name: Build macOS app
 
-# Só compila quando você pedir: aba Actions → "Build macOS app" → "Run workflow",
-# ou ao criar uma tag de versão (ex.: v1.0). Envios comuns de código não disparam nada.
+# Só compila quando você pedir. Envios comuns de código não disparam nada.
+#
+# Publicar uma versão pela página do GitHub (sem Terminal):
+#   Actions → "Build macOS app" → "Run workflow" → digite a versão (ex.: 1.0) → Run.
+#   Deixando a versão em branco, só compila (o app fica em Artifacts, sem release).
 #
 # Para publicar uma versão:
 #   1. escreva as notas em notas/vX.Y.md (ex.: notas/v1.1.md)
@@ -12,6 +15,11 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versão a publicar (ex.: 1.0). Em branco = só compilar, sem release.'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -25,8 +33,13 @@ jobs:
       - name: Version
         id: ver
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}"; else V="dev-${GITHUB_SHA::7}"; fi
+          IN="${{ github.event.inputs.version }}"; IN="${IN#v}"
+          REL=false
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}"; REL=true
+          elif [[ -n "$IN" ]]; then V="$IN"; REL=true
+          else V="dev-${GITHUB_SHA::7}"; fi
           echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "release=$REL" >> "$GITHUB_OUTPUT"
           echo "zip=C64-Paint-macOS-$V.zip" >> "$GITHUB_OUTPUT"
 
       - name: Build universal app (Apple Silicon + Intel)
@@ -44,19 +57,21 @@ jobs:
           path: build/${{ steps.ver.outputs.zip }}
 
       - name: Release notes
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.ver.outputs.release == 'true'
         run: |
-          F="notas/${GITHUB_REF_NAME}.md"
+          F="notas/v${{ steps.ver.outputs.version }}.md"
           {
             if [ -f "$F" ]; then cat "$F"; else echo "C64 Paint ${{ steps.ver.outputs.version }}."; fi
             echo
             cat notas/_instalacao.md
           } > release-body.md
 
-      - name: Publish release (tags v*)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish release
+        if: steps.ver.outputs.release == 'true'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          target_commitish: ${{ github.sha }}
           name: C64 Paint ${{ steps.ver.outputs.version }}
           body_path: release-body.md
           files: build/${{ steps.ver.outputs.zip }}
