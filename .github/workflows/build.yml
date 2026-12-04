@@ -2,6 +2,12 @@ name: Build macOS app
 
 # Só compila quando você pedir: aba Actions → "Build macOS app" → "Run workflow",
 # ou ao criar uma tag de versão (ex.: v1.0). Envios comuns de código não disparam nada.
+#
+# Para publicar uma versão:
+#   1. escreva as notas em notas/vX.Y.md (ex.: notas/v1.1.md)
+#   2. git tag vX.Y && git push origin vX.Y
+# A release sai com o título "C64 Paint X.Y", as notas do arquivo, as
+# instruções de instalação (notas/_instalacao.md) e o app compilado anexado.
 on:
   push:
     tags: ['v*']
@@ -16,22 +22,41 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Version
+        id: ver
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}"; else V="dev-${GITHUB_SHA::7}"; fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "zip=C64-Paint-macOS-$V.zip" >> "$GITHUB_OUTPUT"
+
       - name: Build universal app (Apple Silicon + Intel)
         run: ./build.sh universal
 
       - name: Package
         run: |
           cd build
-          ditto -c -k --sequesterRsrc --keepParent "C64 Paint.app" "C64-Paint-macOS.zip"
+          ditto -c -k --sequesterRsrc --keepParent "C64 Paint.app" "${{ steps.ver.outputs.zip }}"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: C64-Paint-macOS
-          path: build/C64-Paint-macOS.zip
+          name: C64-Paint-macOS-${{ steps.ver.outputs.version }}
+          path: build/${{ steps.ver.outputs.zip }}
+
+      - name: Release notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          F="notas/${GITHUB_REF_NAME}.md"
+          {
+            if [ -f "$F" ]; then cat "$F"; else echo "C64 Paint ${{ steps.ver.outputs.version }}."; fi
+            echo
+            cat notas/_instalacao.md
+          } > release-body.md
 
       - name: Publish release (tags v*)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: build/C64-Paint-macOS.zip
+          name: C64 Paint ${{ steps.ver.outputs.version }}
+          body_path: release-body.md
+          files: build/${{ steps.ver.outputs.zip }}
